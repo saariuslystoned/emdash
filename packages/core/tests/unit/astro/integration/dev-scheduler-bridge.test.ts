@@ -174,6 +174,29 @@ JB7o3B1548OcJwsHsVGy9gs2gFFkIJMLbojfprRHdUwjq5oO5Y6Akid+
 		);
 	});
 
+	it("only dispatches EmDash maintenance when Vite exposes a network URL alone", async () => {
+		vi.useFakeTimers();
+		const httpServer = createServer();
+		const requests: string[] = [];
+		startDevSchedulerBridge(
+			{ httpServer, resolvedUrls: { local: [], network: ["https://dev.example.test/site/"] } },
+			{ warn: vi.fn() },
+			{
+				intervalMs: 1_000,
+				fetch: async (input, init) => {
+					const request = new Request(input, init);
+					requests.push(`${request.method} ${request.url}`);
+					return new Response(null, { status: 204 });
+				},
+			},
+		);
+		httpServer.emit("listening");
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(requests).toEqual([
+			"POST https://dev.example.test/site/_emdash/api/dev/scheduled-tasks",
+		]);
+	});
+
 	it("reports a missing maintenance bridge and keeps polling", async () => {
 		vi.useFakeTimers();
 		const httpServer = createServer();

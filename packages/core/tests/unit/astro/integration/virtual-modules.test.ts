@@ -217,19 +217,19 @@ describe("createVirtualModulesPlugin scheduler wiring", () => {
 		return (fn as (...a: unknown[]) => T).call(context, ...args);
 	}
 
-	function buildPlugin(adapterName: string | undefined): Plugin {
+	function buildPlugin(adapterName: string | undefined, devServer = false): Plugin {
 		const options = {
 			serializableConfig: {},
 			resolvedConfig: {},
 			pluginDescriptors: [],
 			astroConfig: { adapter: adapterName ? { name: adapterName } : undefined },
 		} as unknown as VitePluginOptions;
-		return createVirtualModulesPlugin(options);
+		return createVirtualModulesPlugin(options, devServer);
 	}
 
 	it("keeps the timer out of the Cloudflare worker during `astro dev`", () => {
-		const plugin = buildPlugin("@astrojs/cloudflare");
-		callHook(plugin.configResolved, { command: "build" });
+		const plugin = buildPlugin("@astrojs/cloudflare", true);
+		callHook(plugin.configResolved, { command: "serve" });
 
 		const out = callHook<string>(plugin.load, RESOLVED_VIRTUAL_SCHEDULER_ID);
 		expect(out).toContain("export const createScheduler = null");
