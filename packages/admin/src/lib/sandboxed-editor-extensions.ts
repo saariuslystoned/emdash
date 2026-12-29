@@ -27,6 +27,7 @@ export interface SandboxedEditorActionDeclaration {
 	label: string;
 	route: string;
 	placement: "toolbar" | "overflow";
+	selection?: EditorDraftFieldSelectorDeclaration;
 	collections?: string[];
 	style?: "default" | "danger";
 	confirm?: ConfirmDialog;

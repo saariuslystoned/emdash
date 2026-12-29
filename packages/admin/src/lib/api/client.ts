@@ -7,7 +7,10 @@ import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { apiPath, isApiPath, type ApiPath } from "../../api-path.js";
-import type { EditorDraftAccessDeclaration } from "../sandboxed-editor-extensions.js";
+import type {
+	EditorDraftAccessDeclaration,
+	EditorDraftFieldSelectorDeclaration,
+} from "../sandboxed-editor-extensions.js";
 
 export const API_BASE = "/_emdash/api";
 
@@ -272,6 +275,7 @@ export interface AdminManifest {
 				label: string;
 				route: string;
 				placement: "toolbar" | "overflow";
+				selection?: EditorDraftFieldSelectorDeclaration;
 				collections?: string[];
 				style?: "default" | "danger";
 				confirm?: import("@emdash-cms/blocks").ConfirmDialog;

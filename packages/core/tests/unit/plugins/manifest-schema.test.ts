@@ -277,6 +277,30 @@ describe("pluginManifestSchema — editor extensions", () => {
 		expect(result.success).toBe(false);
 	});
 
+	it("keeps selection actions scoped and separate from whole-field snapshots", () => {
+		const action = {
+			id: "check",
+			label: "Check",
+			route: "inspect",
+			placement: "overflow",
+			selection: { fields: ["body"] },
+		};
+		const parse = (scope: object) =>
+			pluginManifestSchema.safeParse({
+				...makeManifest({}),
+				capabilities: ["admin.editor-draft:read"],
+				routes: ["inspect"],
+				admin: { editorActions: [{ ...action, ...scope }] },
+			});
+		expect(parse({}).success).toBe(false);
+		expect(parse({ collections: ["posts"], draft: { read: { fields: ["body"] } } }).success).toBe(
+			false,
+		);
+		expect(parse({ collections: ["posts"] }).data?.admin.editorActions?.[0]?.selection).toEqual(
+			action.selection,
+		);
+	});
+
 	it("requires confirmation for danger actions", () => {
 		const result = pluginManifestSchema.safeParse({
 			...makeManifest({}),

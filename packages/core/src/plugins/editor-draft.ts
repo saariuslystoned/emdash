@@ -8,6 +8,7 @@ import {
 	isEditorDraftPatchEffect,
 	validateEditorDraftPatchEffect,
 } from "@emdash-cms/blocks/server";
+import { createTextAnchor } from "@emdash-cms/internal-utils/editorial-anchors";
 
 import type { CollectionWithFields, Field } from "../schema/types.js";
 import { generateFieldSchema } from "../schema/zod-generator.js";
@@ -88,6 +89,45 @@ function selectedFields(
 		}
 	}
 	return selected;
+}
+
+export function validateEditorSelection(
+	request: unknown,
+	collection: CollectionWithFields,
+	selector: PluginEditorDraftFieldSelector,
+	data: unknown,
+) {
+	if (!isRecord(request) || !isRecord(data)) return null;
+	const { field, blockKey, start, end, quote } = request;
+	if (
+		typeof field !== "string" ||
+		typeof blockKey !== "string" ||
+		!blockKey ||
+		typeof start !== "number" ||
+		typeof end !== "number" ||
+		typeof quote !== "string" ||
+		!quote.trim() ||
+		!Object.hasOwn(data, field)
+	)
+		return null;
+	const allowed = selectedFields(collection, selector);
+	const fields = collection.fields.filter((candidate) => candidate.slug === field);
+	if (
+		allowed.size > EDITOR_DRAFT_LIMITS.maxFields ||
+		!allowed.has(field) ||
+		fields.length !== 1 ||
+		fields[0]?.type !== "portableText" ||
+		fields[0].unsupportedType
+	)
+		return null;
+	const blocks = data[field];
+	if (!Array.isArray(blocks)) return null;
+	const matches = blocks.filter((block: unknown) => isRecord(block) && block._key === blockKey);
+	if (matches.length !== 1) return null;
+	// Unlike a comment, a selection must never reattach to a nearby occurrence.
+	const anchor = createTextAnchor(matches, field, blockKey, start, end);
+	if (!anchor || anchor.quote !== quote) return null;
+	return { field, blockKey, start, end, quote };
 }
 
 function sanitizeField(field: Field): EditorDraftFieldDefinition {
