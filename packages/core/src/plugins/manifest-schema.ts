@@ -305,11 +305,21 @@ const editorActionSchema = z
 		label: z.string().min(1).max(128),
 		route: routeNameSchema.max(128),
 		placement: z.enum(["toolbar", "overflow"]),
+		selection: editorDraftFieldSelectorSchema.optional(),
 		collections: editorCollectionsSchema.optional(),
 		style: z.enum(["default", "danger"]).optional(),
 		confirm: editorActionConfirmSchema.optional(),
 		draft: editorDraftAccessSchema.optional(),
 	})
+	.refine(
+		(action) =>
+			!action.selection ||
+			((action.collections?.length ?? 0) > 0 && !action.draft && !action.confirm),
+		{
+			message: "Selection actions require explicit collections and cannot declare draft or confirm",
+			path: ["selection"],
+		},
+	)
 	.refine((action) => action.style !== "danger" || action.confirm !== undefined, {
 		message: "Danger editor actions require confirmation",
 		path: ["confirm"],

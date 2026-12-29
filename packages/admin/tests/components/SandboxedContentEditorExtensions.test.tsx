@@ -1288,6 +1288,67 @@ describe("SandboxedContentEditorPanel", () => {
 });
 
 describe("SandboxedContentEditorActions", () => {
+	it.each([true, false])(
+		"sends only the reviewed passage when still current: %s",
+		async (current) => {
+			const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ data: {} }));
+			vi.stubGlobal("fetch", fetchMock);
+			const excerpt = { field: "body", blockKey: "paragraph", start: 9, end: 13, quote: "link" };
+			let valid = true;
+			const screen = await render(
+				<SandboxedContentEditorActions
+					actions={[
+						{
+							pluginId: "reader",
+							extension: {
+								id: "check",
+								label: "Check passage",
+								route: "check",
+								placement: "toolbar",
+								selection: { fields: ["body"] },
+							},
+						},
+					]}
+					collection="posts"
+					entryId="post-1"
+					locale="fr"
+					captureSelection={() => ({
+						excerpt,
+						actorId: "author",
+						baseRevision: "rev-1",
+						isCurrent: () => valid,
+					})}
+				/>,
+				{ wrapper: Wrapper },
+			);
+			await userEvent.click(screen.getByRole("button", { name: "Check passage" }));
+			const dialog = screen.getByRole("dialog");
+			await expect.element(dialog).toHaveTextContent("reader");
+			await expect.element(dialog).toHaveTextContent("link");
+			expect(fetchMock).not.toHaveBeenCalled();
+			valid = current;
+			await userEvent.click(dialog.getByRole("button", { name: "Send" }));
+			if (!current) {
+				await expect.element(dialog.getByRole("button", { name: "Send" })).toBeDisabled();
+				expect(fetchMock).not.toHaveBeenCalled();
+				return;
+			}
+			await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+			expect(requestBody(fetchMock, 0)).toEqual({
+				selection: {
+					...excerpt,
+					actorId: "author",
+					baseRevision: "rev-1",
+					collection: "posts",
+					entryId: "post-1",
+					locale: "fr",
+					pluginId: "reader",
+					extensionId: "check",
+				},
+			});
+		},
+	);
+
 	it("allows a draft-aware action with unsaved changes and attaches one explicit snapshot", async () => {
 		const fetchMock = vi.fn(async () =>
 			Response.json({ data: { toast: { type: "success", message: "Proposed" } } }),

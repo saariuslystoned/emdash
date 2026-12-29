@@ -515,6 +515,8 @@ export interface PluginEditorAction {
 	label: string;
 	route: string;
 	placement: "toolbar" | "overflow";
+	/** Require a confirmed Portable Text excerpt instead of a draft snapshot. */
+	selection?: PluginEditorDraftFieldSelector;
 	collections?: string[];
 	style?: "default" | "danger";
 	confirm?: PluginEditorActionConfirm;

@@ -480,6 +480,8 @@ export type ContentEditorPanelInteraction =
 export interface ContentEditorActionInvocation {
 	type: "editor_action";
 	draft?: EditorDraftSnapshot;
+	/** Confirmed excerpt. Offsets count UTF-16 code units in the block's spans. */
+	selection?: { field: string; blockKey: string; start: number; end: number; quote: string };
 }
 
 export interface EditorDraftFieldDefinition {

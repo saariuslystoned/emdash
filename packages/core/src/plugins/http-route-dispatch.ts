@@ -12,6 +12,7 @@ import { roomId } from "../rooms/types.js";
 import {
 	validateEditorDraftPatch,
 	validateEditorDraftRequest,
+	validateEditorSelection,
 	type ValidatedEditorDraftRequest,
 } from "./editor-draft.js";
 import { pluginRouteResponseFromWire, pluginRouteResponseToWire } from "./route-wire.js";
@@ -319,10 +320,49 @@ export async function dispatchPluginEditorExtensionApiRequest({
 		if (!isRecord(editorBody)) {
 			return apiError("INVALID_REQUEST", "Invalid editor action interaction", 400);
 		}
-		input = {
-			type: "editor_action",
-			...(Object.hasOwn(editorBody, "draft") ? { draft: editorBody.draft } : {}),
-		};
+		const action = definition.kind === "action" ? definition.extension : null;
+		if (action?.selection) {
+			if (
+				!definition.capabilities.includes("admin.editor-draft:read") ||
+				!action.collections?.includes(collection) ||
+				action.draft ||
+				action.confirm
+			)
+				return apiError("EDITOR_DRAFT_FIELD_FORBIDDEN", "Selection access denied", 403);
+			const target = editorBody.selection;
+			if (
+				!isRecord(target) ||
+				Object.hasOwn(editorBody, "draft") ||
+				!user ||
+				target.actorId !== user.id ||
+				target.pluginId !== pluginId ||
+				target.extensionId !== extensionId ||
+				target.collection !== collection ||
+				entryId !== canonicalId ||
+				target.entryId !== canonicalId ||
+				!canonicalLocale ||
+				requestedLocale !== canonicalLocale ||
+				target.locale !== canonicalLocale ||
+				!baseRevision ||
+				target.baseRevision !== baseRevision ||
+				!isRecord(item) ||
+				(item.draftRevisionId && !isRecord(item.liveData))
+			)
+				return apiError("EDITOR_DRAFT_STALE", "Selection target changed", 409);
+			const schema = await runtime.getPluginEditorDraftSchema(collection);
+			const selection =
+				schema?.slug === collection &&
+				validateEditorSelection(target, schema, action.selection, item.data);
+			if (!selection) return apiError("EDITOR_DRAFT_STALE", "Selection is unavailable", 409);
+			input = { type: "editor_action", selection };
+		} else {
+			if (Object.hasOwn(editorBody, "selection"))
+				return apiError("EDITOR_DRAFT_INVALID", "Unexpected selection", 400);
+			input = {
+				type: "editor_action",
+				...(Object.hasOwn(editorBody, "draft") ? { draft: editorBody.draft } : {}),
+			};
+		}
 	}
 
 	let validatedDraft: ValidatedEditorDraftRequest | null = null;
@@ -394,6 +434,9 @@ export async function dispatchPluginEditorExtensionApiRequest({
 		return apiError("INVALID_PLUGIN_RESPONSE", "Plugin returned an invalid response", 502);
 	}
 	const data = envelope.data;
+	if (input.selection && (data.refresh || data.navigate || data.patch)) {
+		return apiError("INVALID_PLUGIN_RESPONSE", "Selection actions can only return a toast", 502);
+	}
 	if (data.patch === undefined && !validatedDraft) return response;
 	if (data.patch !== undefined && !validatedDraft) {
 		return apiError(

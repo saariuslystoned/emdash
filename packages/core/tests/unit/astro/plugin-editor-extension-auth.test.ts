@@ -222,6 +222,115 @@ describe("saved-entry plugin extension authorization", () => {
 		await expect(pluginRequest?.json()).resolves.toEqual({ type: "editor_action" });
 	});
 
+	describe("selection actions", () => {
+		const selection = {
+			actorId: "owner",
+			collection: "posts",
+			entryId: "entry-1",
+			locale: "en",
+			baseRevision: "rev-7",
+			pluginId: "content-guard",
+			extensionId: "health",
+			field: "body",
+			blockKey: "paragraph",
+			start: 9,
+			end: 13,
+			quote: "link",
+		};
+		function setup(duplicate = false, canRead = true) {
+			const locals = createLocals(Role.AUTHOR);
+			const block = {
+				_key: "paragraph",
+				_type: "block",
+				children: [{ _type: "span", text: "link and link here" }],
+			};
+			Object.assign(locals.emdash, {
+				getPluginEditorExtension: () => ({
+					kind: "action",
+					policy: {},
+					capabilities: canRead ? ["admin.editor-draft:read"] : [],
+					extension: {
+						id: "health",
+						route: "entry-health",
+						collections: ["posts"],
+						selection: { fields: ["body"] },
+					},
+				}),
+				getPluginEditorDraftSchema: async () => ({
+					slug: "posts",
+					fields: [{ slug: "body", type: "portableText" }],
+				}),
+				handleContentGetForWrite: async () => ({
+					success: true,
+					data: {
+						_rev: "rev-7",
+						item: {
+							id: "entry-1",
+							version: 7,
+							locale: "en",
+							authorId: "owner",
+							data: { body: duplicate ? [block, block] : [block] },
+						},
+					},
+				}),
+			});
+			return locals;
+		}
+		it("projects only the exact second occurrence, without draft or quote context", async () => {
+			const locals = setup();
+			const response = await invoke(locals, { selection }, { kind: "action" });
+			expect(response.status).toBe(200);
+			await expect(locals.handlePluginApiRoute.mock.calls[0]?.[3].json()).resolves.toEqual({
+				type: "editor_action",
+				selection: { field: "body", blockKey: "paragraph", start: 9, end: 13, quote: "link" },
+			});
+		});
+		it.each([
+			{ actorId: "other" },
+			{ locale: "fr" },
+			{ baseRevision: "rev-6" },
+			{ entryId: "other" },
+			{ collection: "other" },
+			{ pluginId: "other" },
+			{ extensionId: "other" },
+			{ field: "title" },
+			{ blockKey: "other" },
+			{ start: 8 },
+			{ quote: "changed" },
+			{ end: 99 },
+		])("rejects mismatches without searching for another occurrence: %o", async (change) => {
+			const locals = setup();
+			expect(
+				(await invoke(locals, { selection: { ...selection, ...change } }, { kind: "action" })).ok,
+			).toBe(false);
+			expect(locals.handlePluginApiRoute).not.toHaveBeenCalled();
+		});
+		it.each([
+			{ refresh: true },
+			{ navigate: { kind: "external", url: "https://example.test" } },
+			{ patch: {} },
+		])("rejects selection response effects: %o", async (effect) => {
+			const locals = setup();
+			locals.handlePluginApiRoute.mockResolvedValueOnce({
+				success: true,
+				data: { blocks: [], ...effect },
+			});
+			expect((await invoke(locals, { selection }, { kind: "action" })).status).toBe(502);
+		});
+
+		it("never falls back to an ordinary invocation or sends a draft", async () => {
+			for (const locals of [setup(true), setup(false, false), createLocals(Role.AUTHOR)]) {
+				expect((await invoke(locals, { selection }, { kind: "action" })).ok).toBe(false);
+				expect(locals.handlePluginApiRoute).not.toHaveBeenCalled();
+			}
+			const locals = setup();
+			for (const body of [{}, { selection, draft: {} }]) {
+				expect((await invoke(locals, body, { kind: "action" })).ok).toBe(false);
+			}
+			expect(locals.handlePluginApiRoute).not.toHaveBeenCalled();
+		});
+	});
+
 	it("skips the base revision check and echoes the client's while the entry's room is open", async () => {
 		const locals = createLocals(Role.AUTHOR);
 		const isOpen = vi.fn(async () => true);

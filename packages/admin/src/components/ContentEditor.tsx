@@ -118,6 +118,7 @@ import {
 	EditorActions,
 } from "./ContentSettingsPanel.js";
 import { focusDocumentStart } from "./editor/BlockCommands.js";
+import { readEditorSelection } from "./editor/editor-selection.js";
 import { EditorDraftPatchPreview } from "./EditorDraftPatchPreview.js";
 import { ImageFieldRenderer, type ImageFieldValue } from "./ImageFieldRenderer.js";
 import { NonListFieldValue, isNonListValue } from "./NonListFieldValue.js";
@@ -3015,6 +3016,7 @@ export function ContentEditor({
 					{item && sandboxedEditorActions.length > 0 ? (
 						<fieldset disabled={readOnly} className="contents">
 							<SandboxedContentEditorActions
+								key={currentUser?.id}
 								actions={sandboxedEditorActions}
 								collection={collection}
 								entryId={item.id}
@@ -3024,6 +3026,16 @@ export function ContentEditor({
 								hasUnsavedChanges={isDirty}
 								onEntryRefresh={onEntryRefresh}
 								captureDraft={captureEditorDraft}
+								captureSelection={(selector) => {
+									if (readOnly || room || !currentUser?.id || !item._rev || !item.locale)
+										return null;
+									const range = readEditorSelection(
+										editorialEditors,
+										selectEditorDraftFields(selector, fields),
+										item.data,
+									);
+									return range && { ...range, actorId: currentUser.id, baseRevision: item._rev };
+								}}
 								onDraftResponse={handleEditorDraftResponse}
 							/>
 						</fieldset>

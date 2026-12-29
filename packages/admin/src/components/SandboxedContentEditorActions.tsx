@@ -1,10 +1,14 @@
 import { Button, DropdownMenu, useKumoToastManager } from "@cloudflare/kumo";
-import type { ContentEditorActionResponse } from "@emdash-cms/blocks";
+import type {
+	ContentEditorActionResponse,
+	ContentEditorActionInvocation,
+} from "@emdash-cms/blocks";
 import { useLingui } from "@lingui/react/macro";
 import { DotsThree } from "@phosphor-icons/react";
 import * as React from "react";
 
 import { apiFetch } from "../lib/api/client.js";
+import { useStableCallback } from "../lib/hooks.js";
 import { resolvePluginLinkTarget } from "../lib/plugin-links.js";
 import {
 	editorExtensionUrl,
@@ -19,6 +23,13 @@ import { declaredLabelTranslator } from "./Sidebar.js";
 
 const MAX_TOOLBAR_ACTIONS = 3;
 
+interface SelectionReview {
+	excerpt: NonNullable<ContentEditorActionInvocation["selection"]>;
+	isCurrent: () => boolean;
+	actorId: string;
+	baseRevision: string;
+}
+
 interface SandboxedContentEditorActionsProps {
 	actions: ResolvedSandboxedEditorAction[];
 	collection: string;
@@ -28,6 +39,9 @@ interface SandboxedContentEditorActionsProps {
 	disabled?: boolean;
 	hasUnsavedChanges?: boolean;
 	onEntryRefresh?: () => void | Promise<void>;
+	captureSelection?: (
+		selector: NonNullable<ResolvedSandboxedEditorAction["extension"]["selection"]>,
+	) => SelectionReview | null;
 	captureDraft?: (
 		access: NonNullable<ResolvedSandboxedEditorAction["extension"]["draft"]>,
 	) => BrowserEditorDraftRequest | null;
@@ -46,6 +60,7 @@ export function SandboxedContentEditorActions({
 	disabled = false,
 	hasUnsavedChanges = false,
 	onEntryRefresh,
+	captureSelection,
 	captureDraft,
 	onDraftResponse,
 }: SandboxedContentEditorActionsProps) {
@@ -54,6 +69,7 @@ export function SandboxedContentEditorActions({
 	const [pending, setPending] = React.useState<Set<string>>(() => new Set());
 	const pendingRef = React.useRef(new Set<string>());
 	const [confirming, setConfirming] = React.useState<ResolvedSandboxedEditorAction | null>(null);
+	const [review, setReview] = React.useState<SelectionReview | null>(null);
 	const [confirmError, setConfirmError] = React.useState<unknown>(null);
 	const identity = `${collection}:${entryId}:${locale ?? ""}`;
 	const identityRef = React.useRef(identity);
@@ -61,6 +77,7 @@ export function SandboxedContentEditorActions({
 	const generations = React.useRef(new Map<string, number>());
 
 	React.useEffect(() => {
+		setReview(null);
 		setPending(new Set());
 		setConfirming(null);
 		setConfirmError(null);
@@ -85,9 +102,26 @@ export function SandboxedContentEditorActions({
 		[],
 	);
 
+	const isActionDisabled = React.useCallback(
+		(action: ResolvedSandboxedEditorAction) =>
+			disabled || (hasUnsavedChanges && !action.extension.draft && !action.extension.selection),
+		[disabled, hasUnsavedChanges],
+	);
+
+	const reviewCurrent = useStableCallback(
+		(action: ResolvedSandboxedEditorAction, snapshot: SelectionReview) => {
+			const selector = action.extension.selection;
+			if (!selector || !snapshot.isCurrent() || !actions.includes(action)) return false;
+			const current = captureSelection?.(selector);
+			return (
+				current?.baseRevision === snapshot.baseRevision && current.actorId === snapshot.actorId
+			);
+		},
+	);
+
 	const invoke = React.useCallback(
 		async (action: ResolvedSandboxedEditorAction) => {
-			if (disabled || (hasUnsavedChanges && !action.extension.draft)) return;
+			if (isActionDisabled(action)) return;
 			const key = `${action.pluginId}:${action.extension.id}`;
 			if (pendingRef.current.has(key)) return;
 			pendingRef.current.add(key);
@@ -97,7 +131,26 @@ export function SandboxedContentEditorActions({
 			setPending((current) => new Set(current).add(key));
 			setConfirmError(null);
 			try {
-				const draft = action.extension.draft ? captureDraft?.(action.extension.draft) : null;
+				let payload: Record<string, unknown> = {};
+				if (action.extension.selection) {
+					if (!review || !reviewCurrent(action, review))
+						throw new Error(t`Select the passage again.`);
+					payload = {
+						selection: {
+							...review.excerpt,
+							actorId: review.actorId,
+							baseRevision: review.baseRevision,
+							collection,
+							entryId,
+							locale,
+							pluginId: action.pluginId,
+							extensionId: action.extension.id,
+						},
+					};
+				} else if (action.extension.draft) {
+					const draft = captureDraft?.(action.extension.draft);
+					if (draft) payload = { draft };
+				}
 				const response = await apiFetch(
 					editorExtensionUrl(
 						collection,
@@ -110,7 +163,7 @@ export function SandboxedContentEditorActions({
 					{
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify(draft ? { draft } : {}),
+						body: JSON.stringify(payload),
 					},
 				);
 				if (
@@ -127,6 +180,15 @@ export function SandboxedContentEditorActions({
 					requestIdentity !== identityRef.current ||
 					generations.current.get(key) !== requestGeneration
 				) {
+					return;
+				}
+				if (action.extension.selection) {
+					if (!review || !reviewCurrent(action, review))
+						throw new Error(t`Select the passage again.`);
+					if (body.data.toast)
+						toastManager.add({ title: body.data.toast.message, variant: body.data.toast.type });
+					setReview(null);
+					setConfirming(null);
 					return;
 				}
 				if (body.data.refresh) await onEntryRefresh?.();
@@ -151,7 +213,7 @@ export function SandboxedContentEditorActions({
 				) {
 					return;
 				}
-				if (action.extension.confirm) setConfirmError(error);
+				if (action.extension.confirm || action.extension.selection) setConfirmError(error);
 				else toastManager.add({ title: t`Plugin action failed`, variant: "error" });
 			} finally {
 				if (requestIdentity === identityRef.current) {
@@ -166,10 +228,11 @@ export function SandboxedContentEditorActions({
 		},
 		[
 			applyNavigation,
+			review,
+			reviewCurrent,
 			captureDraft,
 			collection,
-			disabled,
-			hasUnsavedChanges,
+			isActionDisabled,
 			entryId,
 			identity,
 			locale,
@@ -182,15 +245,26 @@ export function SandboxedContentEditorActions({
 
 	const choose = React.useCallback(
 		(action: ResolvedSandboxedEditorAction) => {
-			if (disabled || (hasUnsavedChanges && !action.extension.draft)) return;
-			if (action.extension.confirm) {
+			if (isActionDisabled(action)) return;
+			if (action.extension.selection) {
+				const range = captureSelection?.(action.extension.selection);
+				if (!range) {
+					toastManager.add({
+						title: t`Select saved text in one supported paragraph.`,
+						variant: "error",
+					});
+					return;
+				}
+				setReview(range);
+			}
+			if (action.extension.confirm || action.extension.selection) {
 				setConfirmError(null);
 				setConfirming(action);
 				return;
 			}
 			void invoke(action);
 		},
-		[disabled, hasUnsavedChanges, invoke],
+		[captureSelection, isActionDisabled, invoke, t, toastManager],
 	);
 
 	const toolbarCandidates = isMobile
@@ -207,8 +281,6 @@ export function SandboxedContentEditorActions({
 	const actionLabel = (action: ResolvedSandboxedEditorAction) =>
 		translateLabel(action.extension.label);
 	const confirmingKey = confirming ? `${confirming.pluginId}:${confirming.extension.id}` : null;
-	const isActionDisabled = (action: ResolvedSandboxedEditorAction) =>
-		disabled || (hasUnsavedChanges && !action.extension.draft);
 	const allActionsDisabled = actions.every(isActionDisabled);
 
 	if (actions.length === 0) return null;
@@ -268,7 +340,37 @@ export function SandboxedContentEditorActions({
 					</DropdownMenu.Content>
 				</DropdownMenu>
 			) : null}
-			{confirming?.extension.confirm ? (
+			{confirming?.extension.selection && review ? (
+				<ConfirmDialog
+					open
+					onClose={() => {
+						setReview(null);
+						setConfirming(null);
+						setConfirmError(null);
+					}}
+					title={actionLabel(confirming)}
+					description={t`Send the selected text and its location to this plugin?`}
+					confirmLabel={t`Send`}
+					pendingLabel={t`Sending…`}
+					variant="primary"
+					confirmDisabled={disabled || !!confirmError}
+					isPending={!!confirmingKey && pending.has(confirmingKey)}
+					error={confirmError}
+					onConfirm={() => void invoke(confirming)}
+				>
+					<div className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
+						<span className="text-kumo-subtle">{t`Plugin`}</span>
+						<bdi>{confirming.pluginId}</bdi>
+						<span className="text-kumo-subtle">{t`Field`}</span>
+						<bdi>
+							{review.excerpt.field} ({locale})
+						</bdi>
+					</div>
+					<q dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+						{review.excerpt.quote}
+					</q>
+				</ConfirmDialog>
+			) : confirming?.extension.confirm ? (
 				<ConfirmDialog
 					open
 					onClose={() => {
