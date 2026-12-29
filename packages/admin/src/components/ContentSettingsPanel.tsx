@@ -77,6 +77,7 @@ import { HelpTooltip } from "./FieldHelpLabel.js";
 import type { BlockSidebarPanel } from "./PortableTextEditor";
 import { FieldPresence } from "./presence/FieldPresence.js";
 import { PublicationDateDialog } from "./PublishingDateTimeEditor.js";
+import { ReferencesSidebar } from "./ReferencesSidebar.js";
 import { RevisionHistory } from "./RevisionHistory";
 import { useRevisionFormat } from "./revisions/revision-format.js";
 import { useRevisionViewContext } from "./revisions/revision-view-context.js";
@@ -978,6 +979,7 @@ export const ContentSettingsPanel = React.memo(function ContentSettingsPanel({
 		activeEntryLocale,
 		i18n?.defaultLocale,
 	);
+	const isEditor = currentUser && currentUser.role >= ROLE_EDITOR;
 	const canUpdatePublishedDate =
 		item?.publishedAt != null && (currentUser?.role ?? 0) >= ROLE_EDITOR && !!onPublishedAtChange;
 	const contentLocale = item?.locale ?? entryLocale ?? manifest?.contentLocale?.defaultLocale;
@@ -1211,7 +1213,7 @@ export const ContentSettingsPanel = React.memo(function ContentSettingsPanel({
 					</ContentSettingsSection>
 				)}
 
-				{currentUser && currentUser.role >= ROLE_EDITOR && (
+				{isEditor && (
 					<ContentSettingsSection id="bylines">
 						<div className="p-4" data-emdash-outside="bylines">
 							<div className="mb-4 flex items-center gap-1.5 pe-10">
@@ -1277,6 +1279,16 @@ export const ContentSettingsPanel = React.memo(function ContentSettingsPanel({
 								canManageTaxonomies={(currentUser?.role ?? 0) >= ROLE_EDITOR}
 							/>
 						</div>
+					</ContentSettingsSection>
+				)}
+
+				{item && !isNew && isEditor && (
+					<ContentSettingsSection id="references">
+						<ReferencesSidebar
+							collection={collection}
+							entryId={item.id}
+							collections={manifest?.collections}
+						/>
 					</ContentSettingsSection>
 				)}
 

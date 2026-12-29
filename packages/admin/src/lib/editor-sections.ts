@@ -34,6 +34,7 @@ export const EDITOR_SECTION_LABELS: Record<BuiltInEditorSectionId, MessageDescri
 	bylines: msg`Bylines`,
 	translations: msg`Translations`,
 	taxonomies: msg`Taxonomies`,
+	references: msg`Referenced by`,
 	seo: msg`SEO`,
 	outline: msg`Outline`,
 	revisions: msg`Revisions`,
@@ -62,11 +63,14 @@ type Availability =
 			) => boolean;
 	  };
 
+const editorOnly = { site: ({ role }: SiteContext) => role >= ROLE_EDITOR };
+
 const AVAILABILITY: Record<BuiltInEditorSectionId, Availability> = {
 	publish: { site: () => true },
 	"url-language": { site: () => true },
 	ownership: { site: ({ role }) => role >= ROLE_EDITOR },
-	bylines: { site: ({ role }) => role >= ROLE_EDITOR },
+	bylines: editorOnly,
+	references: editorOnly,
 	translations: { site: ({ manifest }) => manifest.i18n != null },
 	taxonomies: {
 		collection: ({ manifest }, slug) =>

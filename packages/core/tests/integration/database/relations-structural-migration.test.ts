@@ -1,8 +1,16 @@
 import { sql } from "kysely";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
+import {
+	handleContentCreate,
+	handleContentGet,
+	handleContentUpdate,
+} from "../../../src/api/handlers/content.js";
 import { columnExists, tableExists } from "../../../src/database/dialect-helpers.js";
 import * as migration086 from "../../../src/database/migrations/086_relations_structural.js";
+import * as migration087 from "../../../src/database/migrations/087_reference_field_relations.js";
+import * as migration103 from "../../../src/database/migrations/103_reference_group_bindings.js";
+import { SchemaRegistry } from "../../../src/schema/registry.js";
 import {
 	describeEachDialect,
 	setupForDialect,
@@ -135,6 +143,67 @@ describeEachDialect("relations structural migration (076)", (dialect) => {
 			SELECT relation_id, parent_group FROM ${sql.ref("_emdash_content_references")}
 		`.execute(ctx.db);
 		expect(edges.rows).toEqual([{ relation_id: "grp1", parent_group: "pg1" }]);
+	});
+
+	it("keeps group-bound pickers writable with their original limits after upgrading", async () => {
+		const { db } = ctx;
+		const registry = new SchemaRegistry(db);
+		for (const slug of ["post", "page"]) {
+			await registry.createCollection({ slug, label: slug, labelSingular: slug });
+			await registry.createField(slug, { type: "string", slug: "title", label: "Title" });
+		}
+		const post = await handleContentCreate(db, "post", { data: { title: "Post" } });
+		const first = await handleContentCreate(db, "page", { data: { title: "First" } });
+		const second = await handleContentCreate(db, "page", { data: { title: "Second" } });
+		if (!post.success || !first.success || !second.success) throw new Error("Entry setup failed");
+		const single = "01J00000000000000000000001";
+		const many = "01J00000000000000000000002";
+		await revertToPre076(ctx, [
+			{ id: single, translationGroup: single, name: "post_featured", locale: "en" },
+			{ id: many, translationGroup: many, name: "post_related", locale: "en" },
+		]);
+		await registry.createField("post", {
+			type: "reference",
+			slug: "featured",
+			label: "Featured",
+			required: true,
+			validation: { relation: single, targetCollection: "page" },
+		});
+		await registry.createField("post", {
+			type: "reference",
+			slug: "related",
+			label: "Related",
+			validation: { relation: many, targetCollection: "page", multiple: true },
+		});
+		await insertEdge(ctx, "relation_group", {
+			id: "link",
+			relation: single,
+			parent: post.data.item.translationGroup!,
+			child: first.data.item.translationGroup!,
+		});
+		await migration086.up(db);
+		await migration087.up(db);
+		await migration103.up(db);
+		const field = await registry.getField("post", "featured");
+		expect(field?.validation).toMatchObject({ relation: "post_featured", relationSide: "parent" });
+		const id = post.data.item.id;
+		const read = await handleContentGet(db, "post", id, "en", { includeDrafts: true });
+		expect(read).toMatchObject({
+			success: true,
+			data: { item: { references: { featured: { children: [{ id: first.data.item.id }] } } } },
+		});
+		const ids = [first.data.item.id, second.data.item.id];
+		for (const featured of [[], ids]) {
+			expect(
+				await handleContentUpdate(db, "post", id, { data: {}, references: { featured } }),
+			).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
+		}
+		expect(
+			await handleContentUpdate(db, "post", id, {
+				data: {},
+				references: { featured: [second.data.item.id], related: ids },
+			}),
+		).toMatchObject({ success: true });
 	});
 
 	it("takes the lowest locale code's labels", async () => {

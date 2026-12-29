@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { RawBindingD1Dialect } from "../../../cloudflare/src/db/d1-dialect.js";
 import { handleContentCreate, handleContentGet } from "../../src/api/handlers/content.js";
 import { setReferenceSelection } from "../../src/api/handlers/relations.js";
+import { up as upgradeBindings } from "../../src/database/migrations/103_reference_group_bindings.js";
 import { runMigrations } from "../../src/database/migrations/runner.js";
 import { RelationRepository } from "../../src/database/repositories/relation.js";
 import type { Database } from "../../src/database/types.js";
@@ -27,6 +28,37 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await db.destroy();
+});
+
+it("resumes a group binding after the limit write and leaves later edits alone on D1", async () => {
+	const registry = new SchemaRegistry(db);
+	await registry.createCollection({ slug: "articles", label: "Articles" });
+	const repo = new RelationRepository(db);
+	const relation = await repo.create({
+		slug: "articles_further_reading",
+		parentCollection: "articles",
+		childCollection: "articles",
+		parentLabel: "Articles",
+		childLabel: "Further reading",
+		maxChildrenPerParent: 1,
+	});
+	await registry.createField("articles", {
+		slug: "further_reading",
+		label: "Further reading",
+		type: "reference",
+		validation: { relation: relation.id, targetCollection: "articles", multiple: false },
+	});
+	await repo.setChildren(relation.id, "source", ["target"]);
+	await upgradeBindings(db);
+	expect((await registry.getField("articles", "further_reading"))?.validation).toMatchObject({
+		relation: relation.slug,
+		relationSide: "parent",
+		targetCollection: "articles",
+	});
+	await repo.update(relation.id, { maxChildrenPerParent: null });
+	await upgradeBindings(db);
+	expect((await repo.findById(relation.id))?.maxChildrenPerParent).toBeNull();
+	expect(await repo.getChildren(relation.slug, "source")).toMatchObject([{ childGroup: "target" }]);
 });
 
 it("enforces reference constraints while preserving translation-group inheritance on D1", async () => {

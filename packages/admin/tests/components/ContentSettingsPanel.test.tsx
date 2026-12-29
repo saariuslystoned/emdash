@@ -35,6 +35,10 @@ import { render } from "../utils/render.tsx";
 
 // Mock child components with their own data fetching so the panel tests
 // only assert section visibility, not child behaviour.
+vi.mock("../../src/components/ReferencesSidebar", () => ({
+	ReferencesSidebar: () => <h3>Referenced by</h3>,
+}));
+
 vi.mock("../../src/components/RevisionHistory", () => ({
 	RevisionHistory: () => <div data-testid="revision-history">Revision History</div>,
 }));
@@ -224,7 +228,7 @@ describe("ContentSettingsPanel", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("renders all nine sections when every capability is enabled", async () => {
+	it("renders all ten sections when every capability is enabled", async () => {
 		const screen = await render(<ContentSettingsPanel {...makePanelProps()} />);
 
 		await expect.element(screen.getByRole("heading", { name: "Publish" })).toBeInTheDocument();
@@ -235,6 +239,9 @@ describe("ContentSettingsPanel", () => {
 		await expect.element(screen.getByRole("heading", { name: "Bylines" })).toBeInTheDocument();
 		await expect.element(screen.getByRole("heading", { name: "Translations" })).toBeInTheDocument();
 		await expect.element(screen.getByTestId("taxonomy-sidebar")).toBeInTheDocument();
+		await expect
+			.element(screen.getByRole("heading", { name: "Referenced by" }))
+			.toBeInTheDocument();
 		await expect.element(screen.getByRole("heading", { name: "SEO" })).toBeInTheDocument();
 		await expect.element(screen.getByTestId("doc-outline")).toBeInTheDocument();
 		await expect.element(screen.getByTestId("revision-history")).toBeInTheDocument();
@@ -247,10 +254,21 @@ describe("ContentSettingsPanel", () => {
 			"bylines",
 			"translations",
 			"taxonomies",
+			"references",
 			"seo",
 			"outline",
 			"revisions",
 		]);
+	});
+
+	it("applies the saved sidebar order to backlinks and hides them without schema read access", async () => {
+		const adminLayout = { order: ["references", "publish"], hidden: [] };
+		const screen = await render(<ContentSettingsPanel {...makePanelProps({ adminLayout })} />);
+		expect(sectionIds(screen.container)[0]).toBe("references");
+		await screen.rerender(
+			<ContentSettingsPanel {...makePanelProps({ adminLayout, currentUser: AUTHOR_ROLE })} />,
+		);
+		expect(sectionIds(screen.container)).not.toContain("references");
 	});
 
 	it("shows the collection's titleField value as the SEO Title placeholder", async () => {

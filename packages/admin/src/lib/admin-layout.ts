@@ -100,6 +100,7 @@ const EDITOR_SECTIONS_BEFORE_PLUGINS = [
 	"bylines",
 	"translations",
 	"taxonomies",
+	"references",
 	"seo",
 ] as const;
 

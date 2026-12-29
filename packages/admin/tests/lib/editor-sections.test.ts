@@ -85,16 +85,18 @@ describe("listEditorSections", () => {
 		expect(ids(entries)).toContain("revisions");
 	});
 
-	it("lists Ownership and Bylines only from the editor role up", () => {
+	it("lists Ownership, Bylines and Referenced by only from the editor role up", () => {
 		const site = manifest({ collections: { posts: collection() } });
 
 		expect(ids(listEditorSections(site, {}, 30))).not.toContain("ownership");
 		expect(ids(listEditorSections(site, {}, 30))).not.toContain("bylines");
+		expect(ids(listEditorSections(site, {}, 30))).not.toContain("references");
 		expect(ids(listEditorSections(site, {}, 40))).toEqual([
 			"publish",
 			"url-language",
 			"ownership",
 			"bylines",
+			"references",
 		]);
 	});
 
